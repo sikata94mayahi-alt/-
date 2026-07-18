@@ -1,0 +1,1939 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ドラゴンサーガ 〜よみがえりし竜〜</title>
+<style>
+  html,body{margin:0;padding:0;background:#000;height:100%;}
+  body{display:flex;align-items:center;justify-content:center;flex-direction:column;}
+  canvas{image-rendering:pixelated;image-rendering:crisp-edges;background:#000;
+         max-width:100vw;max-height:92vh;aspect-ratio:512/448;}
+  #help{color:#888;font-family:monospace;font-size:12px;margin-top:6px;text-align:center;}
+</style>
+</head>
+<body>
+<canvas id="cv" width="512" height="448"></canvas>
+<div id="help">移動: 矢印キー / WASD ｜ 決定・話す: Z / Enter / Space ｜ キャンセル・メニュー: X / Esc</div>
+<script>
+"use strict";
+// =====================================================================
+//  ドラゴンサーガ 〜よみがえりし竜〜  (レトロRPG / 単一HTMLファイル)
+// =====================================================================
+const cv = document.getElementById("cv");
+const ctx = cv.getContext("2d");
+ctx.imageSmoothingEnabled = false;
+
+const TILE = 32;          // 表示タイルサイズ
+const VW = 16, VH = 14;   // 画面内タイル数 (512x448)
+const FONT = "16px 'DotGothic16','MS Gothic','Hiragino Maru Gothic ProN',monospace";
+
+// ---------------------------------------------------------------------
+// パレット
+// ---------------------------------------------------------------------
+const PAL = {
+  "0":"#141420", "1":"#f8f8f8",
+  "s":"#f0c088", "S":"#c08850",           // 肌
+  "h":"#7a4020",                          // 髪(茶)
+  "r":"#d82810", "R":"#881000",           // 赤
+  "o":"#f87818", "y":"#f8d030", "Y":"#b89010",
+  "g":"#58b048", "G":"#2c7828", "F":"#1c5420",
+  "b":"#3868e0", "B":"#20347c",           // 青
+  "c":"#48c8e0", "C":"#2078a8",           // 水色
+  "p":"#9850d8", "P":"#5c2898",           // 紫
+  "m":"#f088b0",                          // 桃
+  "n":"#a06830", "N":"#644020",           // 茶
+  "l":"#b8b8c0", "d":"#70707c", "D":"#42424e", // 灰
+  "e":"#e8d494", "E":"#c0a05c",           // 砂
+  "k":"#0a0a12", "w":"#f8f8f8",
+  "q":"#303040",                           // 暗い岩
+  "t":"#8898a8",                           // 鋼
+};
+
+// スプライトを事前に小さなcanvasへ焼き込む
+const spriteCache = new Map();
+function bake(art){
+  if(spriteCache.has(art)) return spriteCache.get(art);
+  const h = art.length, w = art[0].length;
+  const oc = document.createElement("canvas");
+  oc.width = w; oc.height = h;
+  const o = oc.getContext("2d");
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++){
+    const chr = art[y][x];
+    if(!chr || chr === "." ) continue;
+    o.fillStyle = PAL[chr] || "#f0f";
+    o.fillRect(x,y,1,1);
+  }
+  spriteCache.set(art, oc);
+  return oc;
+}
+function drawArt(art, x, y, scale, flip){
+  const img = bake(art);
+  ctx.save();
+  ctx.translate(x, y);
+  if(flip){ ctx.translate(img.width*scale,0); ctx.scale(-1,1); }
+  ctx.drawImage(img, 0, 0, img.width*scale, img.height*scale);
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------------
+// ドット絵: 主人公 (16x16)
+// ---------------------------------------------------------------------
+const heroD1 = [
+"................",
+"....00000000....",
+"...0hhhhhhhh0...",
+"..0hhhhhhhhhh0..",
+"..0hhshhhhshh0..",
+"..0hssssssssh0..",
+"..0hs0sss0ssh0..",
+"...0ssssssss0...",
+"....0ssrrss0....",
+"...0gggggggg0...",
+"..0sgg0gg0ggs0..",
+"..0sggggggggs0..",
+"...0gyyggyyg0...",
+"...0nn0000nn0...",
+"...0nn0..0nn0...",
+"....00....00....",
+];
+const heroD2 = [
+"................",
+"....00000000....",
+"...0hhhhhhhh0...",
+"..0hhhhhhhhhh0..",
+"..0hhshhhhshh0..",
+"..0hssssssssh0..",
+"..0hs0sss0ssh0..",
+"...0ssssssss0...",
+"....0ssrrss0....",
+"...0gggggggg0...",
+"..0sgg0gg0ggs0..",
+"..0sggggggggs0..",
+"...0gyyggyyg0...",
+"...00nn00nn00...",
+"....0nn00nn0....",
+".....00..00.....",
+];
+const heroU1 = [
+"................",
+"....00000000....",
+"...0hhhhhhhh0...",
+"..0hhhhhhhhhh0..",
+"..0hhhhhhhhhh0..",
+"..0hhhhhhhhhh0..",
+"..0hhhhhhhhhh0..",
+"...0hhhhhhhh0...",
+"....0hhhhhh0....",
+"...0gggggggg0...",
+"..0sggggggggs0..",
+"..0sggggggggs0..",
+"...0gyyggyyg0...",
+"...0nn0000nn0...",
+"...0nn0..0nn0...",
+"....00....00....",
+];
+const heroU2 = [
+"................",
+"....00000000....",
+"...0hhhhhhhh0...",
+"..0hhhhhhhhhh0..",
+"..0hhhhhhhhhh0..",
+"..0hhhhhhhhhh0..",
+"..0hhhhhhhhhh0..",
+"...0hhhhhhhh0...",
+"....0hhhhhh0....",
+"...0gggggggg0...",
+"..0sggggggggs0..",
+"..0sggggggggs0..",
+"...0gyyggyyg0...",
+"...00nn00nn00...",
+"....0nn00nn0....",
+".....00..00.....",
+];
+const heroL1 = [
+"................",
+"....00000000....",
+"...0hhhhhhhh0...",
+"..0hhhhhhhhhh0..",
+"..0hshhhhhhhh0..",
+"..0sssssshhhh0..",
+"..0s0ssssshhh0..",
+"...0ssssshhh0...",
+"....0sssss0.....",
+"...0gggggggg0...",
+"...0sggggggg0...",
+"...0sggggggg0...",
+"...0gyyggggg0...",
+"...00nnnn000....",
+"....0nn0nn0.....",
+".....00.00......",
+];
+const heroL2 = [
+"................",
+"....00000000....",
+"...0hhhhhhhh0...",
+"..0hhhhhhhhhh0..",
+"..0hshhhhhhhh0..",
+"..0sssssshhhh0..",
+"..0s0ssssshhh0..",
+"...0ssssshhh0...",
+"....0sssss0.....",
+"...0gggggggg0...",
+"...0sggggggg0...",
+"...0sggggggg0...",
+"...0gyyggggg0...",
+"...00nnnnn00....",
+"..0nn00.0nn0....",
+"...00....00.....",
+];
+
+// ---------------------------------------------------------------------
+// ドット絵: NPC (16x16)
+// ---------------------------------------------------------------------
+const npcKing = [
+"....0.0..0.0....",
+"....0y0yy0y0....",
+"...0yyyyyyyy0...",
+"...0yryryryy0...",
+"..0wsssssssww0..",
+"..0ws0sss0sww0..",
+"..0wssssssssw0..",
+"..0wwsswwsww0...",
+"...0wwwwwww0....",
+"...0rrrrrrrr0...",
+"..0wrrryyrrrw0..",
+"..0wrrryyrrrw0..",
+"..0wrrrrrrrrw0..",
+"...0rrrrrrrr0...",
+"...0rr0000rr0...",
+"....000..000....",
+];
+const npcGuard = [
+"................",
+"....00000000....",
+"...0tttttttt0...",
+"..0tttttttttt0..",
+"..0tt000000tt0..",
+"..0t0ssssss0t0..",
+"..0t0s0ss0s0t0..",
+"...00ssssss00...",
+"..y.0tttttt0....",
+"..y0tttttttt0...",
+"..y0t0tttt0t0...",
+"..y0tttttttt0...",
+"..y.0tttttt0....",
+"..y.0tt00tt0....",
+"..y.0tt00tt0....",
+"....000..000....",
+];
+const npcWoman = [
+"................",
+"....00000000....",
+"...0NNNNNNNN0...",
+"..0NNNNNNNNNN0..",
+"..0NNssssssNN0..",
+"..0Ns0sss0sNN0..",
+"..0NssssssssN0..",
+"..0NssssssssN0..",
+"..0N0ssssss0N0..",
+"..0N0mmmmmm0N0..",
+"..0NsmmmmmmsN0..",
+"...0mmmmmmmm0...",
+"...0mmmmmmmm0...",
+"..0mmmmmmmmmm0..",
+"..0mmmmmmmmmm0..",
+"...0000000000...",
+];
+const npcOldman = [
+"................",
+"....00000000....",
+"...0llllllll0...",
+"..0llllllllll0..",
+"..0lsssssssll0..",
+"..0ls0sss0sll0..",
+"..0lsssssssll0..",
+"..0lwwssssww0...",
+"...0wwwwwwww0...",
+"...0wwwwwww0....",
+"...0nnnnnnnn0...",
+"..0snnnnnnnns0..",
+"..0snnnnnnnns0..",
+"...0nnnnnnnn0...",
+"...0nn0000nn0...",
+"....000..000....",
+];
+const npcMerchant = [
+"................",
+"....00000000....",
+"...0NNNNNNNN0...",
+"..0NNNNNNNNNN0..",
+"..0NsssssssNN0..",
+"..0Ns0sss0sNN0..",
+"..0NssssssssN0..",
+"...0ssssssss0...",
+"....0ssssss0....",
+"...0bbbbbbbb0...",
+"..0sbewwwwebs0..",
+"..0sbewwwwebs0..",
+"...0bewwwweb0...",
+"...0bb0000bb0...",
+"...0bb0..0bb0...",
+"....00....00....",
+];
+const npcPrincess = [
+"....0..00..0....",
+"....0y0yy0y0....",
+"...0yyyyyyyy0...",
+"..0hhhhhhhhhh0..",
+"..0hhsssssshh0..",
+"..0hs0sss0shh0..",
+"..0hssssssshh0..",
+"..0hsssssshhh0..",
+"..0h0ssssss0h0..",
+"...0mmmmmmmm0...",
+"..0smmmwwmmms0..",
+"..0smmmwwmmms0..",
+"...0mmmmmmmm0...",
+"..0mmmmmmmmmm0..",
+"..0mmmmmmmmmm0..",
+"...0000000000...",
+];
+
+// ---------------------------------------------------------------------
+// ドット絵: モンスター
+// ---------------------------------------------------------------------
+const mSlime = [
+"................",
+"......00........",
+".....0cc0.......",
+"......0cc0......",
+"....00cccc00....",
+"...0cccccccc0...",
+"..0cccccccccc0..",
+".0cwcccccccccc0.",
+".0cwcccccccccc0.",
+"0ccc00cccc00ccc0",
+"0ccc00cccc00ccc0",
+"0cccccccccccccc0",
+"0cccc000000cccc0",
+".0cccccccccccc0.",
+"..000000000000..",
+"................",
+];
+const mMush = [
+"................",
+".....000000.....",
+"...00rrrrrr00...",
+"..0rrwwrrwwrr0..",
+".0rrwwrrrrwwrr0.",
+".0rrrrrrrrrrrr0.",
+"0rrrwwrrrrwwrrr0",
+"0rrrrrrrrrrrrrr0",
+".00000000000000.",
+"...0eeeeeeee0...",
+"...0ee0ee0ee0...",
+"...0eeeeeeee0...",
+"...0e0eeee0e0...",
+"...0ee0000ee0...",
+"....00000000....",
+"................",
+];
+const mBat = [
+"................",
+"................",
+"00............00",
+"0p0..........0p0",
+"0pp0..0000..0pp0",
+"0ppp00pppp00ppp0",
+"0pppppppppppppp0",
+"0pp0w0pppp0w0pp0",
+".0pp0pppppp0pp0.",
+".0ppp0pppp0ppp0.",
+"..0pp0p00p0pp0..",
+"..0p0pppppp0p0..",
+"...0.0pppp0.0...",
+"......0000......",
+"................",
+"................",
+];
+const mSkel = [
+"....000000......",
+"...0wwwwww0.....",
+"..0wwwwwwww0....",
+"..0w0www0ww0....",
+"..0wwwwwwww0....",
+"..0w0w00w0w0....",
+"...0wwwwww0.....",
+"....0w00w0......",
+"..000wwww000....",
+".0w0wwwwww0w0...",
+".0w0w0ww0w0w0...",
+".0w0wwwwww0w0...",
+"..00w0ww0w00....",
+"....0w00w0......",
+"...0ww00ww0.....",
+"...000..000.....",
+];
+const mMage = [
+"......00........",
+".....0pp0.......",
+"....0pppp0......",
+"...0pppppp0.....",
+"..0pppppppp0....",
+".0pppppppppp0...",
+"00000000000000..",
+".0kkkkkkkkkk0...",
+".0kyy0kk0yyk0...",
+".0kkkkkkkkkk0...",
+"..0pppppppp0....",
+".0pppp00pppp0...",
+".0p0pp00pp0p0...",
+".0p0pppppp0p0...",
+"..00pppppp00....",
+"...00000000.....",
+];
+const mGolem = [
+"...00000000.....",
+"..0dddddddd0....",
+".0dddddddddd0...",
+".0dd0dddd0dd0...",
+".0dddddddddd0...",
+".0ddd0000ddd0...",
+"00dddddddddd00..",
+"0dd0dddddd0dd0..",
+"0dd0dddddd0dd0..",
+"0dd0dddddd0dd0..",
+"00d0dddddd0d00..",
+"..0dddddddd0....",
+"..0ddd00ddd0....",
+"..0ddd00ddd0....",
+".0dddd00dddd0...",
+".000000000000...",
+];
+const mDragon = [
+"........................",
+".......00......00.......",
+"......0rr0....0rr0......",
+"......0rr0....0rr0......",
+"......00gggggggg00......",
+"......0gggggggggg0......",
+".....0gggggggggggg0.....",
+".....0g0rr0gg0rr0g0.....",
+".....0g0rr0gg0rr0g0.....",
+".....0gg00000000gg0.....",
+".....0gwwwwwwwwwwg0.....",
+"......0gggggggggg0......",
+".00....0gggggggg0....00.",
+".0G0..0gggggggggg0..0G0.",
+".0GG00ggeeeeeeeegg00GG0.",
+".0GGG0ggeeeeeeeegg0GGG0.",
+"..0GG0ggeeeeeeeegg0GG0..",
+"...00.0ggeeeeeegg0.00...",
+"......0ggeeeeeegg0......",
+".....0gggeeeeeeggg0.....",
+".....0gggg0..0gggg0.....",
+".....0gyyg0..0gyyg0.....",
+".....00000....00000.....",
+"........................",
+];
+
+// ---------------------------------------------------------------------
+// ドット絵: マップタイル (16x16)
+// ---------------------------------------------------------------------
+function fillRows(base, dots){ // dots: [ [x,y,ch], ... ]
+  const rows = [];
+  for(let y=0;y<16;y++){
+    let row = base.repeat(16).split("");
+    rows.push(row);
+  }
+  for(const [x,y,ch] of dots) rows[y][x] = ch;
+  return rows.map(r=>r.join(""));
+}
+const tGrass = fillRows("g", [[2,3,"G"],[3,3,"G"],[10,2,"G"],[11,2,"G"],[6,8,"G"],[7,8,"G"],[13,11,"G"],[14,11,"G"],[3,13,"G"],[4,13,"G"],[9,14,"G"],[1,9,"G"]]);
+const tForest = [
+"gggGGgggggGGgggg",
+"ggGGGGggGGGGGGgg",
+"gGGFGGGgGGGFGGGg",
+"gGFGFGGgGGFGFGGg",
+"gGGGFGGgGGGFGGGg",
+"gGGGGGGgGGGGGGGg",
+"ggGGGGggggGGGGgg",
+"gggNNgggggGNNggg",
+"gggGGgggGGgggggg",
+"ggGGGGggGGGGgggg",
+"gGGFGGGgGGFGGGgg",
+"gGFGFGGgGFGFGGgg",
+"gGGGFGGgGGGFGGgg",
+"gGGGGGGgGGGGGGgg",
+"ggGGGGggggGGGGgg",
+"gggNNgggggGNNggg",
+];
+const tMtn = [
+"gggggg00gggggggg",
+"ggggg0dd0ggggg00",
+"gggg0dddd0ggg0dd",
+"ggg0dddldd0g0ddd",
+"gg0ddldddld0ddld",
+"g0ddddldddddddld",
+"0ddldddddlddddld",
+"gg00ggg00ggg00gg",
+"g00gggggggg00ggg",
+"0dd0gggggg0dd0gg",
+"gddd0gggg0dddd0g",
+"0ddld0gg0ddlddd0",
+"dddddd00dddldddd",
+"ddlddddddddddldd",
+"gg00ggg000gg00gg",
+"gggggggggggggggg",
+];
+const tWater1 = fillRows("b", [[1,2,"c"],[2,2,"c"],[3,2,"c"],[8,5,"c"],[9,5,"c"],[10,5,"c"],[3,9,"c"],[4,9,"c"],[5,9,"c"],[11,12,"c"],[12,12,"c"],[13,12,"c"],[6,14,"B"],[7,14,"B"]]);
+const tWater2 = fillRows("b", [[2,3,"c"],[3,3,"c"],[4,3,"c"],[9,6,"c"],[10,6,"c"],[11,6,"c"],[4,10,"c"],[5,10,"c"],[6,10,"c"],[12,13,"c"],[13,13,"c"],[14,13,"c"],[7,1,"B"],[8,1,"B"]]);
+const tSand = fillRows("e", [[3,3,"E"],[4,3,"E"],[10,5,"E"],[11,5,"E"],[6,9,"E"],[7,9,"E"],[12,12,"E"],[2,13,"E"],[13,2,"E"]]);
+const tCastleIcon = [
+"gggggggggggggggg",
+"gg0g0g0gg0g0g0gg",
+"gg0w0w0gg0w0w0gg",
+"gg0www0gg0www0gg",
+"gg0www0000www0gg",
+"gg0wwww00wwww0gg",
+"gg0wwwwwwwwww0gg",
+"gg0ww0wwww0ww0gg",
+"gg0ww0wwww0ww0gg",
+"gg0wwwwwwwwww0gg",
+"gg0www0000www0gg",
+"gg0www0NN0www0gg",
+"gg0www0NN0www0gg",
+"gg00000NN00000gg",
+"gggggggNNggggggg",
+"gggggggggggggggg",
+];
+const tCaveIcon = [
+"gggggg0000gggggg",
+"gggg00dddd00gggg",
+"ggg0dddddddd0ggg",
+"gg0dddldddldd0gg",
+"gg0ddd0000ddd0gg",
+"g0ddd0kkkk0ddd0g",
+"g0dd0kkkkkk0dd0g",
+"g0dd0kkkkkk0dd0g",
+"g0dd0kkkkkk0dd0g",
+"00dd0kkkkkk0dd00",
+"gggggggggggggggg",
+"ggGGggggggggGGgg",
+"gggggggggggggggg",
+"gggggggGGggggggg",
+"gggggggggggggggg",
+"gggggggggggggggg",
+];
+const tWall = [
+"llllllll0lllllll",
+"llddllll0lldllll",
+"llllllll0lllllll",
+"0000000000000000",
+"lll0llllllll0lll",
+"lll0lldlllll0lll",
+"lll0llllldll0lll",
+"0000000000000000",
+"llllllll0lllllll",
+"lldlllll0llldlll",
+"llllllll0lllllll",
+"0000000000000000",
+"lll0lldlllll0lll",
+"lll0llllllll0lll",
+"lll0llllldll0lll",
+"0000000000000000",
+];
+const tFloor = fillRows("l", [[0,0,"d"],[8,0,"d"],[0,8,"d"],[8,8,"d"],[4,4,"d"],[12,4,"d"],[4,12,"d"],[12,12,"d"],[15,15,"d"],[7,15,"d"]]);
+const tPath = fillRows("e", [[2,2,"E"],[9,3,"E"],[5,7,"E"],[13,8,"E"],[3,12,"E"],[10,13,"E"]]);
+const tCarpet = [
+"rrrrrrrrrrrrrrrr",
+"ryyyyyyyyyyyyyyr",
+"ryrrrrrrrrrrrryr",
+"ryrRRrrrrrrRRryr",
+"ryrRrrrrrrrrRryr",
+"ryrrrrRRRRrrrryr",
+"ryrrrrRrrRrrrryr",
+"ryrrrrRrrRrrrryr",
+"ryrrrrRRRRrrrryr",
+"ryrRrrrrrrrrRryr",
+"ryrRRrrrrrrRRryr",
+"ryrrrrrrrrrrrryr",
+"ryyyyyyyyyyyyyyr",
+"rrrrrrrrrrrrrrrr",
+"rrrrrrrrrrrrrrrr",
+"rrrrrrrrrrrrrrrr",
+];
+const tCaveFloor = fillRows("q", [[3,2,"D"],[10,4,"D"],[5,8,"D"],[13,10,"D"],[2,12,"D"],[8,14,"D"],[14,1,"D"]]);
+const tCaveWall = [
+"qq00qqq00qq00qqq",
+"q0dd0q0dd00dd0qq",
+"0dddd0ddldddld0q",
+"0dlddddddddddd0q",
+"0ddddldddlddld0q",
+"q0dddddddddddd0q",
+"q0ddlddddldddd0q",
+"0ddddddlddddldd0",
+"0dldddddddddddd0",
+"0ddddlddddldddd0",
+"q0dddddddddddd0q",
+"q0ddldddlddld0qq",
+"qq0dddddddddd0qq",
+"qq0ddlddddld0qqq",
+"qqq00dddd00qqqqq",
+"qqqqq0000qqqqqqq",
+];
+const tThrone = [
+"llllllllllllllll",
+"ll0000000000llll",
+"l0yyyyyyyyyy0lll",
+"l0yrrrrrrrry0lll",
+"l0yrrrrrrrry0lll",
+"l0yrrrrrrrry0lll",
+"l0yrrrrrrrry0lll",
+"l0yrrrrrrrry0lll",
+"l0yyyyyyyyyy0lll",
+"l0y00000000y0lll",
+"l0y0llllll0y0lll",
+"l0y0llllll0y0lll",
+"l00000000000llll",
+"llllllllllllllll",
+"llllllllllllllll",
+"llllllllllllllll",
+];
+const tTable = [
+"llllllllllllllll",
+"l00000000000000l",
+"l0nnnnnnnnnnnn0l",
+"l0neeeeeeeeeen0l",
+"l0neeeeeeeeeen0l",
+"l0nnnnnnnnnnnn0l",
+"l00000000000000l",
+"ll0nn0llll0nn0ll",
+"ll0nn0llll0nn0ll",
+"ll0nn0llll0nn0ll",
+"ll0000llll0000ll",
+"llllllllllllllll",
+"llllllllllllllll",
+"llllllllllllllll",
+"llllllllllllllll",
+"llllllllllllllll",
+];
+const tStairs = [
+"0000000000000000",
+"0kkkkkkkkkkkkkk0",
+"0kkkkkkkkkkkkkk0",
+"0llllllllllllll0",
+"0kkkkkkkkkkkkkk0",
+"0dddddddddddddd0",
+"0llllllllllllll0",
+"0kkkkkkkkkkkkkk0",
+"0dddddddddddddd0",
+"0llllllllllllll0",
+"0dddddddddddddd0",
+"0llllllllllllll0",
+"0llllllllllllll0",
+"0dddddddddddddd0",
+"0llllllllllllll0",
+"0000000000000000",
+];
+const tChest = [
+"................",
+"................",
+"................",
+"...0000000000...",
+"..0nnnnnnnnnn0..",
+".0nnyyyyyyyynn0.",
+".0nnnnnnnnnnnn0.",
+".0nyynnnnnnyyn0.",
+".00000000000000.",
+".0nnnnnyynnnnn0.",
+".0nnnnyyyynnnn0.",
+".0nyynnyynnyyn0.",
+".0nnnnnnnnnnnn0.",
+".00000000000000.",
+"................",
+"................",
+];
+const tChestOpen = [
+"................",
+"................",
+"................",
+"................",
+"................",
+"...0000000000...",
+"..0kkkkkkkkkk0..",
+".0nkkkkkkkkkkn0.",
+".00000000000000.",
+".0nnnnnyynnnnn0.",
+".0nnnnyyyynnnn0.",
+".0nyynnyynnyyn0.",
+".0nnnnnnnnnnnn0.",
+".00000000000000.",
+"................",
+"................",
+];
+const tFountain = [
+"llllllllllllllll",
+"ll000000000000ll",
+"l0cbbbbbbbbbbc0l",
+"l0bcbbbcbbbbcb0l",
+"l0bbcbbbbcbbbb0l",
+"l0bbbbbbbbbbbb0l",
+"l0bcbbbc00bbcb0l",
+"l0bbbbb0c0bbbb0l",
+"l0bbcbb0c0bcbb0l",
+"l0bbbbbb0bbbbb0l",
+"l0bcbbbbbbbcbb0l",
+"l0bbbbcbbbbbbb0l",
+"l0cbbbbbbbbbbc0l",
+"ll000000000000ll",
+"llllllllllllllll",
+"llllllllllllllll",
+];
+
+// ---------------------------------------------------------------------
+// タイル定義
+// ---------------------------------------------------------------------
+// solid: 通行不可 / enc: エンカウント地帯
+const TILES = {
+  "g": {art:tGrass,  solid:false, enc:true},
+  "F": {art:tForest, solid:false, enc:true},
+  "M": {art:tMtn,    solid:true},
+  "~": {art:tWater1, solid:true, anim:tWater2},
+  "S": {art:tSand,   solid:false, enc:true},
+  "C": {art:tCastleIcon, solid:false, portal:true},
+  "D": {art:tCaveIcon,   solid:false, portal:true},
+  "#": {art:tWall,   solid:true},
+  ".": {art:tFloor,  solid:false},
+  "p": {art:tPath,   solid:false},
+  "r": {art:tCarpet, solid:false},
+  "q": {art:tCaveFloor, solid:false, enc:true},
+  "R": {art:tCaveWall,  solid:true},
+  "T": {art:tThrone, solid:true},
+  "t": {art:tTable,  solid:true},
+  "s": {art:tStairs, solid:false, portal:true},
+  "W": {art:tFountain, solid:true},
+};
+
+// ---------------------------------------------------------------------
+// マップ
+// ---------------------------------------------------------------------
+const MAPS = {};
+
+MAPS.world = {
+  name:"フィールド",
+  outside:true,
+  tiles:[
+  "~~~~~~~~~~~~~~~~~~~~~~~~~~",
+  "~~~~~~~~~MMMM~~~~~~~~~~~~~",
+  "~~MMM~~MMMFFMM~~~MMMM~~~~~",
+  "~MMFFMMMFFFFDMM~MMFFMM~~~~",
+  "~MFFggFFgggggMM~MFFFFM~~~~",
+  "~MFggggggggggM~~MFggFM~~~~",
+  "~MgggggggggggM~~MggggM~~~~",
+  "~MgggggggggggMMMMggggM~~~~",
+  "~~MgggggggggggggggggM~~~~~",
+  "~~gggggggggggggggggg~~~~~~",
+  "~~ggggFFgggggggFFggg~~~~~~",
+  "~~ggFFFFggCgggFFFFgg~~~~~~",
+  "~~gggFFggggggggFFggg~~~~~~",
+  "~~~gggggggggggggggg~~~~~~~",
+  "~~~ggggSSSS~SSSgggg~~~~~~~",
+  "~~~~gggSS~~~~~SSggg~~~~~~~",
+  "~~~~gggS~~~~~~~Sgggg~~~~~~",
+  "~~~ggggS~~~~~~~SSgggg~~~~~",
+  "~~~ggggSS~~~~~~~Sgggg~~~~~",
+  "~~~~ggggS~~~~~~SSggg~~~~~~",
+  "~~~~~ggg~~~~~~~~ggg~~~~~~~",
+  "~~~~~~~~~~~~~~~~~~~~~~~~~~",
+  ],
+  portals:{ "10,11":{map:"castle",x:9,y:14}, "12,3":{map:"cave",x:9,y:14} },
+  encounterZone(x,y){
+    const d = Math.abs(x-10)+Math.abs(y-11); // 城からの距離
+    return d < 6 ? 0 : 1;
+  },
+};
+
+MAPS.castle = {
+  name:"ラダトーレ城",
+  music:"town",
+  tiles:[
+  "##################",
+  "#......#tt#......#",
+  "#..T...#tt#......#",
+  "#..r...#..#..t...#",
+  "#..r.............#",
+  "#..r.......#..#..#",
+  "####.####..#..#..#",
+  "#pppppppppppppppp#",
+  "#pggggggggggggggp#",
+  "#pgg#..#gg#..#ggp#",
+  "#pgg#..#gg#..#ggp#",
+  "#pggg..gggg..gggp#",
+  "#pggggWWggggggggp#",
+  "#pggggWWggggggggp#",
+  "#pppppppppppppppp#",
+  "########pp########",
+  ],
+  exitTo:{map:"world",x:10,y:12}, // 端に出たらフィールドへ
+  npcs:[
+    {id:"king", art:npcKing, x:3, y:2, dir:"D",
+     talk(){
+       if(G.flags.dragonDead){
+         return ["＊「おお ゆうしゃ" + G.name + "！", "  りゅうおうを たおし ひめを", "  すくいだしてくれたのじゃな！",
+                 "＊「そなたこそ まことの ゆうしゃ。", "  このくにの たからじゃ！"];
+       }
+       return ["＊「ゆうしゃ " + G.name + " よ。", "  よくぞ きてくれた。",
+               "＊「ほくとうの ほらあなに すむ", "  りゅうおうが わがむすめ", "  セーラひめを さらったのじゃ。",
+               "＊「たびのじゅんびを ととのえ", "  ひめを すくいだしてくれ！",
+               "＊「そなたの ぼうけんのしょに", "  きろくした。", "  （セーブしました）"];
+     },
+     after(){ saveGame(); }
+    },
+    {id:"guard1", art:npcGuard, x:7, y:4, dir:"D",
+     talk(){ return ["＊「ようこそ ラダトーレじょうへ。", "  おうさまが おまちかねです。"]; } },
+    {id:"guard2", art:npcGuard, x:12, y:7, dir:"D",
+     talk(){ return ["＊「ほくとうの ほらあなは", "  つよいまものが うようよいる。", "  じゅんびは しっかりとな！"]; } },
+    {id:"merchant", art:npcMerchant, x:5, y:10, dir:"D", shop:true,
+     talk(){ return null; } },
+    {id:"inn", art:npcWoman, x:12, y:10, dir:"D", inn:true,
+     talk(){ return null; } },
+    {id:"oldman", art:npcOldman, x:14, y:3, dir:"D",
+     talk(){ return ["＊「レベルが あがれば", "  じゅもんを おぼえるじゃろう。",
+                     "＊「ファイアは たたかいで、", "  ヒールは いつでも つかえるぞ。"]; } },
+    {id:"boy", art:npcWoman, x:8, y:12, dir:"D",
+     talk(){ return ["＊「まちのそとは モンスターだらけ。", "  HPがへったら やどやで", "  やすむといいよ。"]; } },
+  ],
+  chests:[ {id:"c1", x:15, y:1, item:{type:"gold", n:120}, } ],
+};
+
+MAPS.cave = {
+  name:"りゅうおうのほらあな",
+  dark:true,
+  tiles:[
+  "RRRRRRRRRRRRRRRRRR",
+  "RRqqqqqRRRqqqqqqRR",
+  "RqqqqqqRRqqqqqqqqR",
+  "RqqRRqqqqqqqRRqqqR",
+  "RqqRRqqRRRqqRRqqqR",
+  "RqqqqqqRRRqqqqqqRR",
+  "RRqqRRqqqqqqRRqqRR",
+  "RRqqRRqqRRqqRRqqqR",
+  "RqqqqqqqRRqqqqqqqR",
+  "RqqRRqqqqqqqqRRqqR",
+  "RqqRRRRqqRRqqRRqqR",
+  "RqqqqRRqqRRqqqqqqR",
+  "RRRqqqqqqRRRRqqRRR",
+  "RRRRRqqqqqRRqqqRRR",
+  "RRRRRRRRqqqRqqRRRR",
+  "RRRRRRRRRRRRRRRRRR",
+  ],
+  exitTo:{map:"world",x:12,y:4},
+  exitFrom:[[8,14],[9,14],[10,14],[12,14],[13,14]],
+  encounterZone(){ return 2; },
+  npcs:[
+    {id:"dragon", art:null, x:4, y:2, dir:"D", boss:true, big:true,
+     talk(){ return null; } },
+    {id:"princess", art:npcPrincess, x:2, y:2, dir:"D",
+     talk(){
+       if(G.flags.dragonDead){
+         return ["＊「たすけてくださったのですね！", "  わたくしは セーラ。",
+                 "＊「さあ おしろへ かえりましょう。", "  ちちうえが まっています。"];
+       }
+       return ["＊「きゃー！ たすけてー！"];
+     },
+     after(){ if(G.flags.dragonDead && !G.flags.ending){ G.flags.ending=true; startEnding(); } }
+    },
+  ],
+  chests:[
+    {id:"c2", x:16, y:2, item:{type:"item", name:"やくそう"}},
+    {id:"c3", x:5, y:13, item:{type:"gold", n:200}},
+  ],
+};
+
+// ---------------------------------------------------------------------
+// モンスターデータ
+// ---------------------------------------------------------------------
+const MONSTERS = {
+  slime:   {name:"スライムん",   art:mSlime, scale:7, hp:8,   atk:8,  def:2,  agi:3,  exp:2,  gold:4},
+  mush:    {name:"わるキノコ",   art:mMush,  scale:7, hp:13,  atk:11, def:3,  agi:4,  exp:4,  gold:7},
+  bat:     {name:"おおコウモリ", art:mBat,   scale:7, hp:16,  atk:14, def:4,  agi:9,  exp:7,  gold:10},
+  skel:    {name:"がいこつへい", art:mSkel,  scale:7, hp:30,  atk:20, def:8,  agi:7,  exp:14, gold:22},
+  mage:    {name:"まどうし",     art:mMage,  scale:7, hp:26,  atk:16, def:6,  agi:8,  exp:18, gold:30, spell:true},
+  golem:   {name:"いわゴーレム", art:mGolem, scale:7, hp:55,  atk:26, def:16, agi:4,  exp:35, gold:55},
+  dragon:  {name:"りゅうおう",   art:mDragon,scale:8, hp:160, atk:34, def:18, agi:12, exp:0,  gold:0, breath:true, boss:true},
+};
+const ENC_TABLE = [
+  ["slime","slime","slime","mush","mush","bat"],          // 城周辺
+  ["mush","bat","bat","skel","skel","mage"],              // 遠方
+  ["skel","mage","mage","golem","golem","bat"],           // 洞窟
+];
+
+// ---------------------------------------------------------------------
+// アイテム・呪文・店
+// ---------------------------------------------------------------------
+const ITEMS = {
+  "やくそう": {desc:"HPを25かいふく", heal:25, price:8},
+};
+const WEAPONS = [
+  {name:"ひのきのぼう", atk:2,  price:0},
+  {name:"どうのつるぎ", atk:9,  price:55},
+  {name:"はがねのつるぎ", atk:20, price:240},
+];
+const ARMORS = [
+  {name:"ぬののふく",   def:2,  price:0},
+  {name:"かわのよろい", def:8,  price:45},
+  {name:"はがねのよろい", def:18, price:200},
+];
+const SHOP_LIST = [
+  {kind:"item", name:"やくそう", price:8},
+  {kind:"weapon", idx:1}, {kind:"weapon", idx:2},
+  {kind:"armor", idx:1},  {kind:"armor", idx:2},
+];
+const SPELLS = [
+  {name:"ファイア", lv:3, mp:3, type:"atk",  min:10, max:18, fx:"＊{e}に ほのおが おそいかかる！"},
+  {name:"ヒール",   lv:5, mp:4, type:"heal", n:30},
+  {name:"ファイラ", lv:7, mp:6, type:"atk",  min:26, max:42, fx:"＊{e}を ごうかが つつみこむ！"},
+  {name:"ヒールラ", lv:9, mp:8, type:"heal", n:70},
+];
+function maxhpAt(lv){ return 8 + lv*7; }
+function maxmpAt(lv){ return lv<3 ? 0 : (lv-2)*6; }
+function strAt(lv){ return 4 + lv*3; }
+function vitAt(lv){ return 2 + lv*2; }
+function expNext(lv){ return Math.floor(6*Math.pow(lv,1.9)); }
+
+// ---------------------------------------------------------------------
+// サウンド (WebAudio)
+// ---------------------------------------------------------------------
+let AC = null;
+function ac(){ if(!AC){ try{ AC = new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} } return AC; }
+function tone(freq, dur, delay=0, type="square", vol=0.06){
+  const a = ac(); if(!a) return;
+  const o = a.createOscillator(), g = a.createGain();
+  o.type = type; o.frequency.value = freq;
+  g.gain.value = vol;
+  g.gain.setValueAtTime(vol, a.currentTime + delay);
+  g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + delay + dur);
+  o.connect(g); g.connect(a.destination);
+  o.start(a.currentTime + delay); o.stop(a.currentTime + delay + dur + 0.02);
+}
+const SE = {
+  cursor(){ tone(880, 0.05); },
+  ok(){ tone(660, 0.05); tone(990, 0.06, 0.05); },
+  bump(){ tone(110, 0.08, 0, "sawtooth", 0.04); },
+  msg(){ tone(1200, 0.02, 0, "square", 0.02); },
+  battle(){ tone(220,0.08); tone(196,0.08,0.08); tone(175,0.1,0.16); tone(147,0.16,0.26); },
+  hit(){ tone(200, 0.1, 0, "sawtooth", 0.08); tone(150, 0.08, 0.06, "sawtooth", 0.07); },
+  hurt(){ tone(120, 0.15, 0, "sawtooth", 0.09); },
+  spell(){ tone(523,0.07); tone(659,0.07,0.07); tone(784,0.07,0.14); tone(1047,0.12,0.21); },
+  heal(){ tone(784,0.08); tone(988,0.08,0.09); tone(1175,0.14,0.18); },
+  win(){ tone(523,0.12); tone(523,0.08,0.14); tone(659,0.08,0.24); tone(784,0.2,0.34); },
+  lvup(){ [523,659,784,1047,1319,1568].forEach((f,i)=>tone(f,0.09,i*0.08)); },
+  gold(){ tone(1319,0.05); tone(1760,0.09,0.05); },
+  stairs(){ tone(392,0.08); tone(330,0.08,0.09); tone(262,0.12,0.18); },
+  dead(){ [392,370,349,330,311,294,262].forEach((f,i)=>tone(f,0.14,i*0.13,"triangle",0.08)); },
+};
+
+// ---------------------------------------------------------------------
+// ゲーム状態
+// ---------------------------------------------------------------------
+const G = {
+  state:"title",       // title / name / field / dialog / menu / battle / shop / ending
+  titleSel:0,
+  name:"アレフ",
+  map:"world", x:10, y:12, dir:"D",
+  moving:0, mvx:0, mvy:0, frame:0, tick:0,
+  lv:1, hp:15, mp:0, exp:0, gold:30,
+  weapon:0, armor:0,
+  items:["やくそう","やくそう"],
+  flags:{dragonDead:false, ending:false, chests:{}},
+  dialog:null,   // {lines:[], page:0, after:null}
+  menu:null,
+  battle:null,
+  shop:null,
+  ending:null,
+  msgFx:0, shake:0, flash:0,
+};
+function pMaxHp(){ return maxhpAt(G.lv); }
+function pMaxMp(){ return maxmpAt(G.lv); }
+function pAtk(){ return strAt(G.lv) + WEAPONS[G.weapon].atk; }
+function pDef(){ return vitAt(G.lv) + ARMORS[G.armor].def; }
+function knownSpells(){ return SPELLS.filter(s=>G.lv>=s.lv); }
+
+function saveGame(){
+  const d = {name:G.name, map:G.map, x:G.x, y:G.y, lv:G.lv, hp:G.hp, mp:G.mp,
+             exp:G.exp, gold:G.gold, weapon:G.weapon, armor:G.armor,
+             items:G.items, flags:G.flags};
+  try{ localStorage.setItem("dragonsaga_save", JSON.stringify(d)); }catch(e){}
+}
+function loadGame(){
+  try{
+    const d = JSON.parse(localStorage.getItem("dragonsaga_save"));
+    if(!d) return false;
+    Object.assign(G, {state:"field", dialog:null, menu:null, battle:null}, d);
+    return true;
+  }catch(e){ return false; }
+}
+function hasSave(){ try{ return !!localStorage.getItem("dragonsaga_save"); }catch(e){ return false; } }
+
+// ---------------------------------------------------------------------
+// 入力
+// ---------------------------------------------------------------------
+const keys = {};
+const pressed = {};
+const KEYMAP = {
+  "ArrowUp":"up","ArrowDown":"down","ArrowLeft":"left","ArrowRight":"right",
+  "w":"up","s":"down","a":"left","d":"right",
+  "W":"up","S":"down","A":"left","D":"right",
+  "z":"ok","Z":"ok","Enter":"ok"," ":"ok",
+  "x":"cancel","X":"cancel","Escape":"cancel",
+};
+window.addEventListener("keydown", e=>{
+  const k = KEYMAP[e.key];
+  if(!k) return;
+  e.preventDefault();
+  if(!keys[k]) pressed[k] = true;
+  keys[k] = true;
+  ac(); // ユーザー操作でオーディオ起動
+});
+window.addEventListener("keyup", e=>{
+  const k = KEYMAP[e.key];
+  if(k) keys[k] = false;
+});
+function tapped(k){ const v = pressed[k]; pressed[k] = false; return v; }
+
+// ---------------------------------------------------------------------
+// ウィンドウ・テキスト描画
+// ---------------------------------------------------------------------
+function drawWindow(x,y,w,h){
+  ctx.fillStyle = "#000";
+  ctx.fillRect(x,y,w,h);
+  ctx.strokeStyle = "#fff";
+  ctx.lineWidth = 3;
+  roundRect(x+4.5, y+4.5, w-9, h-9, 6);
+  ctx.stroke();
+  ctx.lineWidth = 1;
+  roundRect(x+9.5, y+9.5, w-19, h-19, 4);
+  ctx.stroke();
+}
+function roundRect(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.arcTo(x+w,y,x+w,y+h,r);
+  ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r);
+  ctx.arcTo(x,y,x+w,y,r);
+  ctx.closePath();
+}
+function text(s, x, y, color="#fff"){
+  ctx.font = FONT;
+  ctx.textBaseline = "top";
+  ctx.fillStyle = color;
+  ctx.fillText(s, x, y);
+}
+
+// ---------------------------------------------------------------------
+// ダイアログ
+// ---------------------------------------------------------------------
+function showDialog(lines, after){
+  G.dialog = {lines, page:0, after:after||null};
+  G.state = "dialog";
+}
+const LINES_PER_PAGE = 3;
+function dialogPages(d){ return Math.ceil(d.lines.length / LINES_PER_PAGE); }
+
+// ---------------------------------------------------------------------
+// フィールド処理
+// ---------------------------------------------------------------------
+function curMap(){ return MAPS[G.map]; }
+function tileAt(map, x, y){
+  const m = MAPS[map];
+  if(y<0||y>=m.tiles.length||x<0||x>=m.tiles[0].length) return null;
+  return m.tiles[y][x];
+}
+function isSolid(map,x,y){
+  const t = tileAt(map,x,y);
+  if(t===null) return !MAPS[map].exitTo; // 外周: 出口付きマップなら通行可(=退出)
+  if(TILES[t].solid) return true;
+  const m = MAPS[map];
+  if(m.npcs) for(const n of m.npcs){
+    if(n.dead) continue;
+    if(n.x===x && n.y===y) return true;
+  }
+  if(m.chests) for(const c of m.chests){
+    if(c.x===x && c.y===y && !G.flags.chests[c.id]) return true;
+  }
+  return false;
+}
+const DIRV = {U:[0,-1], D:[0,1], L:[-1,0], R:[1,0]};
+
+function updateField(){
+  if(G.moving>0){
+    G.moving -= 4;
+    if(G.moving<=0){
+      G.moving = 0;
+      onStep();
+    }
+    return;
+  }
+  if(tapped("ok")){ tryTalk(); return; }
+  if(tapped("cancel")){ openMenu(); return; }
+  let dir = null;
+  if(keys.up) dir="U"; else if(keys.down) dir="D";
+  else if(keys.left) dir="L"; else if(keys.right) dir="R";
+  if(!dir) return;
+  G.dir = dir;
+  const [dx,dy] = DIRV[dir];
+  const nx = G.x+dx, ny = G.y+dy;
+  const m = curMap();
+  // マップ外に出る → ワールドへ
+  if(m.exitTo && (nx<0||ny<0||nx>=m.tiles[0].length||ny>=m.tiles.length)){
+    exitMap(); return;
+  }
+  if(isSolid(G.map,nx,ny)){ return; }
+  G.x = nx; G.y = ny;
+  G.moving = TILE; G.mvx = -dx; G.mvy = -dy;
+  G.frame ^= 1;
+}
+function exitMap(){
+  const m = curMap();
+  SE.stairs();
+  G.map = m.exitTo.map; G.x = m.exitTo.x; G.y = m.exitTo.y;
+  G.moving = 0;
+}
+function onStep(){
+  const m = curMap();
+  const t = tileAt(G.map, G.x, G.y);
+  const key = G.x+","+G.y;
+  if(m.portals && m.portals[key]){
+    const p = m.portals[key];
+    SE.stairs();
+    G.map = p.map; G.x = p.x; G.y = p.y;
+    return;
+  }
+  // 出口タイル(洞窟の入口列)
+  if(m.exitFrom && m.exitFrom.some(([ex,ey])=>ex===G.x&&ey===G.y)){
+    exitMap(); return;
+  }
+  // エンカウント
+  const ti = TILES[t];
+  if(ti && ti.enc && m.encounterZone){
+    if(Math.random() < 1/13){
+      startBattle(randEnemy(m.encounterZone(G.x,G.y)));
+    }
+  }
+}
+function randEnemy(zone){
+  const tbl = ENC_TABLE[zone];
+  return tbl[Math.floor(Math.random()*tbl.length)];
+}
+function facingPos(){
+  const [dx,dy] = DIRV[G.dir];
+  return [G.x+dx, G.y+dy];
+}
+function tryTalk(){
+  const [fx,fy] = facingPos();
+  const m = curMap();
+  if(m.npcs) for(const n of m.npcs){
+    if(n.dead) continue;
+    if(n.x===fx && n.y===fy){
+      if(n.boss){
+        if(!G.flags.dragonDead){
+          showDialog(["＊「グルルル……。", "  よくぞここまで きたな", "  ちっぽけな にんげんよ。",
+                      "＊「ひめは わたさぬ！", "  ほのおと なるがいい！"],
+                     ()=>startBattle("dragon"));
+        }
+        return;
+      }
+      if(n.shop){ openShop(); return; }
+      if(n.inn){ innTalk(); return; }
+      const lines = n.talk();
+      if(lines) showDialog(lines, n.after ? ()=>n.after() : null);
+      return;
+    }
+  }
+  if(m.chests) for(const c of m.chests){
+    if(c.x===fx && c.y===fy && !G.flags.chests[c.id]){
+      openChest(c); return;
+    }
+  }
+  showDialog(["＊そこには だれもいない。"]);
+}
+function openChest(c){
+  G.flags.chests[c.id] = true;
+  SE.gold();
+  if(c.item.type==="gold"){
+    G.gold += c.item.n;
+    showDialog(["＊たからばこを あけた！", "  " + c.item.n + "ゴールドを てにいれた！"]);
+  }else{
+    G.items.push(c.item.name);
+    showDialog(["＊たからばこを あけた！", "  " + c.item.name + "を てにいれた！"]);
+  }
+}
+function innTalk(){
+  showDialog(["＊「やどやへ ようこそ！", "  ひとばん 6ゴールドですが", "  おとまりに なりますか？"], null);
+  G.dialog.choice = {options:["はい","いいえ"], sel:0, cb(i){
+    if(i===0){
+      if(G.gold < 6){ showDialog(["＊「おきゃくさん…", "  おかねが たりないようですね。"]); return; }
+      G.gold -= 6;
+      G.hp = pMaxHp(); G.mp = pMaxMp();
+      SE.heal();
+      showDialog(["＊「おはようございます！", "  ゆうべは おたのしみでしたね。", "＊HPとMPが かいふくした！"]);
+      saveGame();
+    }else{
+      showDialog(["＊「またの おこしを！"]);
+    }
+  }};
+}
+
+// ---------------------------------------------------------------------
+// メニュー
+// ---------------------------------------------------------------------
+function openMenu(){
+  SE.ok();
+  G.menu = {mode:"top", sel:0, sub:0};
+  G.state = "menu";
+}
+const MENU_ITEMS = ["つよさ","じゅもん","どうぐ","そうび"];
+function updateMenu(){
+  const M = G.menu;
+  if(M.mode==="top"){
+    if(tapped("cancel")){ G.menu=null; G.state="field"; return; }
+    if(tapped("up")){ M.sel=(M.sel+3)%4; SE.cursor(); }
+    if(tapped("down")){ M.sel=(M.sel+1)%4; SE.cursor(); }
+    if(tapped("ok")){
+      SE.ok();
+      if(M.sel===0) M.mode="status";
+      else if(M.sel===1){ M.mode="spell"; M.sub=0; }
+      else if(M.sel===2){ M.mode="item"; M.sub=0; }
+      else M.mode="equip";
+    }
+  }else if(M.mode==="status"||M.mode==="equip"){
+    if(tapped("cancel")||tapped("ok")) M.mode="top";
+  }else if(M.mode==="spell"){
+    const sp = knownSpells().filter(s=>s.type==="heal");
+    if(tapped("cancel")){ M.mode="top"; return; }
+    if(sp.length===0){ if(tapped("ok")) M.mode="top"; return; }
+    if(tapped("up")){ M.sub=(M.sub+sp.length-1)%sp.length; SE.cursor(); }
+    if(tapped("down")){ M.sub=(M.sub+1)%sp.length; SE.cursor(); }
+    if(tapped("ok")){
+      const s = sp[M.sub];
+      if(G.mp < s.mp){ SE.bump(); return; }
+      if(G.hp >= pMaxHp()){ SE.bump(); return; }
+      G.mp -= s.mp;
+      G.hp = Math.min(pMaxHp(), G.hp + s.n);
+      SE.heal();
+    }
+  }else if(M.mode==="item"){
+    if(tapped("cancel")){ M.mode="top"; return; }
+    if(G.items.length===0){ if(tapped("ok")) M.mode="top"; return; }
+    if(tapped("up")){ M.sub=(M.sub+G.items.length-1)%G.items.length; SE.cursor(); }
+    if(tapped("down")){ M.sub=(M.sub+1)%G.items.length; SE.cursor(); }
+    if(tapped("ok")){
+      const it = ITEMS[G.items[M.sub]];
+      if(it && it.heal){
+        if(G.hp >= pMaxHp()){ SE.bump(); return; }
+        G.hp = Math.min(pMaxHp(), G.hp + it.heal);
+        G.items.splice(M.sub,1);
+        if(M.sub >= G.items.length) M.sub = Math.max(0,G.items.length-1);
+        SE.heal();
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------
+// 店
+// ---------------------------------------------------------------------
+function openShop(){
+  SE.ok();
+  G.shop = {sel:0, msg:"＊「いらっしゃい！"};
+  G.state = "shop";
+}
+function shopEntries(){
+  return SHOP_LIST.map(e=>{
+    if(e.kind==="item") return {label:e.name, price:e.price, e};
+    if(e.kind==="weapon"){ const w=WEAPONS[e.idx]; return {label:w.name, price:w.price, e, owned:G.weapon>=e.idx}; }
+    const a=ARMORS[e.idx]; return {label:a.name, price:a.price, e, owned:G.armor>=e.idx};
+  });
+}
+function updateShop(){
+  const S = G.shop;
+  const list = shopEntries();
+  if(tapped("cancel")){ SE.ok(); G.shop=null; G.state="field";
+    showDialog(["＊「まいどあり！ またどうぞ！"]); return; }
+  if(tapped("up")){ S.sel=(S.sel+list.length-1)%list.length; SE.cursor(); }
+  if(tapped("down")){ S.sel=(S.sel+1)%list.length; SE.cursor(); }
+  if(tapped("ok")){
+    const ent = list[S.sel];
+    if(ent.owned){ S.msg="＊「それは もう もっているね。"; SE.bump(); return; }
+    if(G.gold < ent.price){ S.msg="＊「おかねが たりないよ！"; SE.bump(); return; }
+    G.gold -= ent.price;
+    SE.gold();
+    if(ent.e.kind==="item"){ G.items.push(ent.e.name); S.msg="＊「やくそうだね。まいどあり！"; }
+    else if(ent.e.kind==="weapon"){ G.weapon=ent.e.idx; S.msg="＊「"+ent.label+"を そうびした！"; }
+    else { G.armor=ent.e.idx; S.msg="＊「"+ent.label+"を そうびした！"; }
+  }
+}
+
+// ---------------------------------------------------------------------
+// バトル
+// ---------------------------------------------------------------------
+function startBattle(id){
+  const base = MONSTERS[id];
+  SE.battle();
+  G.battle = {
+    id, e:Object.assign({}, base), ehp:base.hp,
+    phase:"intro", sel:0, spSel:0, itSel:0,
+    seq:[], seqIdx:0,
+    eFlash:0, dead:false,
+  };
+  pushSeq(["＊" + base.name +"が あらわれた！"], "command");
+  G.state = "battle";
+  G.battle.phase = "seq";
+}
+function pushSeq(msgs, nextPhase, fns){
+  const B = G.battle;
+  B.seq = msgs.map((m,i)=>({msg:m, fn:fns&&fns[i]}));
+  B.seqIdx = 0;
+  B.next = nextPhase;
+  const first = B.seq[0];
+  if(first && first.fn) first.fn();
+}
+function advSeq(){
+  const B = G.battle;
+  B.seqIdx++;
+  if(B.seqIdx >= B.seq.length){
+    // シーケンス終了 → 次フェーズ
+    if(B.next==="command"){ B.phase="command"; B.sel=0; }
+    else if(B.next==="enemyTurn"){ enemyTurn(); }
+    else if(B.next==="win"){ doWin(); }
+    else if(B.next==="lose"){ doLose(); }
+    else if(B.next==="fled"){ endBattle(); }
+    else if(B.next==="ending"){ endBattle(); }
+    return;
+  }
+  SE.msg();
+  const st = B.seq[B.seqIdx];
+  if(st.fn) st.fn();
+}
+function dmgCalc(atk, def){
+  const base = Math.max(1, atk - Math.floor(def/2));
+  return Math.max(1, Math.floor(base * (0.4 + Math.random()*0.35)));
+}
+function playerAttack(){
+  const B = G.battle;
+  const crit = Math.random() < 0.08;
+  let d = dmgCalc(pAtk(), B.e.def);
+  if(crit) d = Math.floor(pAtk() * (0.9 + Math.random()*0.3));
+  const msgs = ["＊" + G.name + "の こうげき！"];
+  const fns = [null];
+  if(crit){ msgs.push("＊かいしんの いちげき！！"); fns.push(()=>{SE.spell();}); }
+  msgs.push("＊" + B.e.name + "に " + d + "の ダメージ！");
+  fns.push(()=>{ SE.hit(); B.eFlash=14; B.ehp-=d; });
+  finishPlayerAction(msgs, fns);
+}
+function playerSpell(s){
+  const B = G.battle;
+  G.mp -= s.mp;
+  if(s.type==="atk"){
+    const d = s.min + Math.floor(Math.random()*(s.max-s.min+1));
+    finishPlayerAction(
+      ["＊" + G.name + "は " + s.name + "を となえた！",
+       s.fx.replace("{e}", B.e.name),
+       "＊" + B.e.name + "に " + d + "の ダメージ！"],
+      [()=>SE.spell(), null, ()=>{ SE.hit(); B.eFlash=14; B.ehp-=d; }]);
+  }else{
+    const healed = Math.min(pMaxHp()-G.hp, s.n);
+    finishPlayerAction(
+      ["＊" + G.name + "は " + s.name + "を となえた！",
+       "＊HPが " + healed + " かいふくした！"],
+      [()=>SE.spell(), ()=>{ SE.heal(); G.hp += healed; }]);
+  }
+}
+function playerItem(idx){
+  const name = G.items[idx];
+  const it = ITEMS[name];
+  G.items.splice(idx,1);
+  const healed = Math.min(pMaxHp()-G.hp, it.heal);
+  finishPlayerAction(
+    ["＊" + G.name + "は " + name + "を つかった！",
+     "＊HPが " + healed + " かいふくした！"],
+    [null, ()=>{ SE.heal(); G.hp += healed; }]);
+}
+function playerRun(){
+  const B = G.battle;
+  if(B.e.boss){
+    pushSeq(["＊" + G.name + "は にげだした！", "＊しかし まわりこまれてしまった！"], "enemyTurn");
+  }else if(Math.random() < 0.6){
+    pushSeq(["＊" + G.name + "は にげだした！"], "fled");
+  }else{
+    pushSeq(["＊" + G.name + "は にげだした！", "＊しかし まわりこまれてしまった！"], "enemyTurn");
+  }
+  B.phase = "seq";
+}
+function finishPlayerAction(msgs, fns){
+  const B = G.battle;
+  // 敵死亡チェックはシーケンス後に行うため、next判定を遅延
+  B.phase = "seq";
+  pushSeq(msgs, "checkEnemy", fns);
+  B.next = "checkEnemy";
+  // checkEnemy を advSeq で拾えるよう next を関数化
+}
+function enemyTurn(){
+  const B = G.battle;
+  const e = B.e;
+  let msgs, fns;
+  if(e.breath && Math.random()<0.4){
+    const d = 16 + Math.floor(Math.random()*10);
+    msgs = ["＊" + e.name + "は ほのおを はいた！",
+            "＊" + G.name + "は " + d + "の ダメージをうけた！"];
+    fns = [()=>SE.spell(), ()=>{ SE.hurt(); G.shake=14; G.hp-=d; }];
+  }else if(e.spell && Math.random()<0.4){
+    const d = 8 + Math.floor(Math.random()*8);
+    msgs = ["＊" + e.name + "は ファイアを となえた！",
+            "＊" + G.name + "は " + d + "の ダメージをうけた！"];
+    fns = [()=>SE.spell(), ()=>{ SE.hurt(); G.shake=14; G.hp-=d; }];
+  }else{
+    const d = dmgCalc(e.atk, pDef());
+    msgs = ["＊" + e.name + "の こうげき！",
+            "＊" + G.name + "は " + d + "の ダメージをうけた！"];
+    fns = [null, ()=>{ SE.hurt(); G.shake=14; G.hp-=d; }];
+  }
+  B.phase = "seq";
+  pushSeq(msgs, "checkPlayer", fns);
+}
+function doWin(){
+  const B = G.battle;
+  const e = B.e;
+  G.exp += e.exp; G.gold += e.gold;
+  const msgs = ["＊" + e.name + "を たおした！"];
+  const fns = [()=>SE.win()];
+  if(e.exp>0){ msgs.push("＊けいけんち " + e.exp + " かくとく！", "＊" + e.gold + "ゴールドを てにいれた！"); fns.push(null, ()=>SE.gold()); }
+  // レベルアップ判定
+  let lvups = 0;
+  while(G.exp >= expNext(G.lv)){ G.lv++; lvups++; }
+  if(lvups>0){
+    const hpUp = pMaxHp() - maxhpAt(G.lv-lvups);
+    msgs.push("＊" + G.name + "は レベル" + G.lv + "に あがった！");
+    fns.push(()=>{ SE.lvup(); G.hp = pMaxHp(); G.mp = pMaxMp(); });
+    const news = SPELLS.filter(s=>s.lv>G.lv-lvups && s.lv<=G.lv);
+    for(const s of news){ msgs.push("＊じゅもん " + s.name + "を おぼえた！"); fns.push(()=>SE.spell()); }
+  }
+  if(e.boss){
+    G.flags.dragonDead = true;
+    const m = MAPS.cave.npcs.find(n=>n.id==="dragon");
+    if(m) m.dead = true;
+    msgs.push("＊りゅうおうは ちりとなって", "  きえさった……！",
+              "＊セーラひめに はなしかけよう。");
+    fns.push(null,null,null);
+  }
+  B.phase = "seq";
+  pushSeq(msgs, "endBattle", fns);
+  saveGame();
+}
+function doLose(){
+  const B = G.battle;
+  B.phase = "seq";
+  SE.dead();
+  pushSeq(["＊" + G.name + "は しんでしまった！",
+           "＊……",
+           "＊めのまえが まっくらに なった。"], "gameover");
+}
+function endBattle(){
+  G.battle = null;
+  G.state = "field";
+}
+function gameOverRevive(){
+  // 王様の前で復活 (所持金半分)
+  G.gold = Math.floor(G.gold/2);
+  G.hp = pMaxHp(); G.mp = pMaxMp();
+  G.map = "castle"; G.x = 3; G.y = 4; G.dir = "U";
+  G.battle = null;
+  G.state = "field";
+  showDialog(["＊「おお " + G.name + "！", "  しんでしまうとは なにごとだ！",
+              "＊「そなたに もういちど", "  きかいを あたえよう。", "  （しょじきんが はんぶんになった）"]);
+}
+function updateBattle(){
+  const B = G.battle;
+  if(B.eFlash>0) B.eFlash--;
+  if(B.phase==="seq"){
+    if(tapped("ok")||tapped("cancel")){
+      // checkEnemy / checkPlayer の分岐
+      if(B.seqIdx >= B.seq.length-1){
+        if(B.next==="checkEnemy"){
+          if(B.ehp<=0){ doWin(); return; }
+          B.phase="seq"; enemyTurn(); return;
+        }
+        if(B.next==="checkPlayer"){
+          if(G.hp<=0){ G.hp=0; doLose(); return; }
+          B.phase="command"; B.sel=0; return;
+        }
+        if(B.next==="endBattle"){
+          if(G.flags.dragonDead && B.e.boss){ endBattle(); return; }
+          endBattle(); return; }
+        if(B.next==="gameover"){ gameOverRevive(); return; }
+      }
+      advSeq();
+    }
+    return;
+  }
+  if(B.phase==="command"){
+    const N = 4;
+    if(tapped("up")){ B.sel=(B.sel+N-1)%N; SE.cursor(); }
+    if(tapped("down")){ B.sel=(B.sel+1)%N; SE.cursor(); }
+    if(tapped("ok")){
+      SE.ok();
+      if(B.sel===0){ B.phase="seq"; playerAttack(); }
+      else if(B.sel===1){
+        const sp = knownSpells();
+        if(sp.length===0){ B.phase="seq"; pushSeq(["＊まだ じゅもんを おぼえていない！"], "command"); return; }
+        B.phase="spell"; B.spSel=0;
+      }
+      else if(B.sel===2){
+        if(G.items.length===0){ B.phase="seq"; pushSeq(["＊どうぐを もっていない！"], "command"); return; }
+        B.phase="item"; B.itSel=0;
+      }
+      else { B.phase="seq"; playerRun(); }
+    }
+    return;
+  }
+  if(B.phase==="spell"){
+    const sp = knownSpells();
+    if(tapped("cancel")){ B.phase="command"; return; }
+    if(tapped("up")){ B.spSel=(B.spSel+sp.length-1)%sp.length; SE.cursor(); }
+    if(tapped("down")){ B.spSel=(B.spSel+1)%sp.length; SE.cursor(); }
+    if(tapped("ok")){
+      const s = sp[B.spSel];
+      if(G.mp < s.mp){ B.phase="seq"; pushSeq(["＊MPが たりない！"], "command"); return; }
+      SE.ok(); B.phase="seq"; playerSpell(s);
+    }
+    return;
+  }
+  if(B.phase==="item"){
+    if(tapped("cancel")){ B.phase="command"; return; }
+    if(G.items.length===0){ B.phase="command"; return; }
+    if(tapped("up")){ B.itSel=(B.itSel+G.items.length-1)%G.items.length; SE.cursor(); }
+    if(tapped("down")){ B.itSel=(B.itSel+1)%G.items.length; SE.cursor(); }
+    if(tapped("ok")){ SE.ok(); B.phase="seq"; playerItem(B.itSel); }
+    return;
+  }
+}
+
+// ---------------------------------------------------------------------
+// エンディング
+// ---------------------------------------------------------------------
+function startEnding(){
+  G.state = "ending";
+  G.ending = {t:0};
+  SE.lvup();
+  saveGame();
+}
+const ENDING_LINES = [
+  "セーラひめは ぶじ",
+  "しろへと もどった。",
+  "",
+  "りゅうおうは ほろび",
+  "せかいに へいわが おとずれた。",
+  "",
+  "ゆうしゃ のでんせつは",
+  "いつまでも かたりつがれる ——",
+  "",
+  "",
+  "～ ドラゴンサーガ ～",
+  "",
+  "     THE END",
+  "",
+  "  ありがとう ございました！",
+];
+
+// ---------------------------------------------------------------------
+// タイトル
+// ---------------------------------------------------------------------
+function updateTitle(){
+  const opts = hasSave() ? 2 : 1;
+  if(tapped("up")||tapped("down")){ G.titleSel = (G.titleSel+1)%opts; SE.cursor(); }
+  if(tapped("ok")){
+    SE.ok();
+    if(G.titleSel===1 && hasSave()){
+      loadGame();
+    }else{
+      // はじめから
+      try{ localStorage.removeItem("dragonsaga_save"); }catch(e){}
+      Object.assign(G, {map:"castle", x:9, y:14, dir:"U", lv:1, hp:maxhpAt(1), mp:0,
+                        exp:0, gold:30, weapon:0, armor:0, items:["やくそう","やくそう"],
+                        flags:{dragonDead:false, ending:false, chests:{}}});
+      const dr = MAPS.cave.npcs.find(n=>n.id==="dragon"); if(dr) dr.dead=false;
+      G.state = "field";
+      showDialog(["＊ラダトーレじょうに ついた。", "  おうさまに あいさつを しよう。", "  （じょうないの いちばんおくだ）"]);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------
+// 描画
+// ---------------------------------------------------------------------
+function render(){
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0,0,cv.width,cv.height);
+  if(G.state==="title"){ renderTitle(); return; }
+  if(G.state==="ending"){ renderEnding(); return; }
+  if(G.state==="battle"){ renderBattle(); return; }
+  renderField();
+  if(G.state==="dialog") renderDialog();
+  if(G.state==="menu") renderMenu();
+  if(G.state==="shop") renderShop();
+}
+
+function renderTitle(){
+  const t = G.tick;
+  // 背景: 星空と山
+  for(let i=0;i<40;i++){
+    const sx = (i*137)%512, sy = (i*89)%260;
+    ctx.fillStyle = (i+Math.floor(t/30))%5===0 ? "#8890b0" : "#484860";
+    ctx.fillRect(sx, sy, 2, 2);
+  }
+  drawArt(mDragon, 256-84, 110, 7);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  ctx.font = "bold 40px 'DotGothic16','MS Gothic',monospace";
+  ctx.fillStyle = "#f8d030";
+  ctx.fillText("ドラゴンサーガ", 256, 34);
+  ctx.font = "18px 'DotGothic16','MS Gothic',monospace";
+  ctx.fillStyle = "#fff";
+  ctx.fillText("〜 よみがえりし竜 〜", 256, 82);
+  ctx.textAlign = "left";
+  const opts = hasSave() ? ["はじめから","つづきから"] : ["はじめから"];
+  drawWindow(166, 320, 180, 30+opts.length*26);
+  opts.forEach((o,i)=>{
+    text(o, 206, 338+i*26);
+    if(G.titleSel===i && (Math.floor(t/8)%2===0)) text("▶", 184, 338+i*26);
+  });
+  ctx.textAlign = "center";
+  ctx.font = "12px monospace";
+  ctx.fillStyle = "#777";
+  ctx.fillText("PUSH Z / ENTER KEY", 256, 430);
+  ctx.textAlign = "left";
+}
+
+function renderField(){
+  const m = curMap();
+  const mw = m.tiles[0].length, mh = m.tiles.length;
+  // カメラ
+  let px = G.x*TILE + G.mvx*G.moving, py = G.y*TILE + G.mvy*G.moving;
+  let camx = px - (VW/2-0.5)*TILE, camy = py - (VH/2-0.5)*TILE;
+  camx = Math.max(0, Math.min(mw*TILE - VW*TILE, camx));
+  camy = Math.max(0, Math.min(mh*TILE - VH*TILE, camy));
+  if(mw*TILE < VW*TILE) camx = (mw*TILE - VW*TILE)/2;
+  if(mh*TILE < VH*TILE) camy = (mh*TILE - VH*TILE)/2;
+  if(G.shake>0){ camx += (Math.random()*8-4); camy += (Math.random()*8-4); G.shake--; }
+
+  const x0 = Math.floor(camx/TILE), y0 = Math.floor(camy/TILE);
+  for(let ty=y0; ty<=y0+VH; ty++){
+    for(let tx=x0; tx<=x0+VW; tx++){
+      let ch = tileAt(G.map, tx, ty);
+      if(ch===null) ch = m.outside ? "~" : null;
+      if(ch===null) continue;
+      const ti = TILES[ch];
+      let art = ti.art;
+      if(ti.anim && Math.floor(G.tick/30)%2===1) art = ti.anim;
+      drawArt(art, Math.round(tx*TILE-camx), Math.round(ty*TILE-camy), 2);
+    }
+  }
+  // 宝箱
+  if(m.chests) for(const c of m.chests){
+    const art = G.flags.chests[c.id] ? tChestOpen : tChest;
+    drawArt(art, Math.round(c.x*TILE-camx), Math.round(c.y*TILE-camy), 2);
+  }
+  // NPC
+  if(m.npcs) for(const n of m.npcs){
+    if(n.dead) continue;
+    if(n.big){
+      drawArt(mDragon, Math.round(n.x*TILE-camx)-16, Math.round(n.y*TILE-camy)-16, 2);
+    }else{
+      drawArt(n.art, Math.round(n.x*TILE-camx), Math.round(n.y*TILE-camy), 2);
+    }
+  }
+  // 主人公
+  const arts = {
+    D:[heroD1,heroD2], U:[heroU1,heroU2], L:[heroL1,heroL2], R:[heroL1,heroL2],
+  };
+  const walking = G.moving>0 ? G.frame : (Math.floor(G.tick/20)%2);
+  const art = arts[G.dir][walking];
+  drawArt(art, Math.round(px-camx), Math.round(py-camy), 2, G.dir==="R");
+
+  // 洞窟の暗さ演出
+  if(m.dark){
+    const gx = px-camx+16, gy = py-camy+16;
+    const grad = ctx.createRadialGradient(gx,gy,60, gx,gy,220);
+    grad.addColorStop(0,"rgba(0,0,0,0)");
+    grad.addColorStop(1,"rgba(0,0,10,0.88)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0,0,512,448);
+  }
+  // 場所名 (入って直後)
+  // ステータス簡易表示
+  if(G.state==="field" || G.state==="dialog"){
+    drawWindow(8,8,150,86);
+    text(G.name, 24, 20);
+    text("LV " + G.lv, 24, 42);
+    text("HP " + G.hp + "/" + pMaxHp(), 24, 60, G.hp < pMaxHp()/4 ? "#f88" : "#fff");
+    if(pMaxMp()>0) text("MP " + G.mp, 96, 42);
+  }
+}
+
+function renderDialog(){
+  const d = G.dialog;
+  drawWindow(24, 300, 464, 132);
+  const start = d.page*LINES_PER_PAGE;
+  const lines = d.lines.slice(start, start+LINES_PER_PAGE);
+  lines.forEach((l,i)=> text(l, 48, 320+i*28));
+  const last = d.page >= dialogPages(d)-1;
+  if(!last && Math.floor(G.tick/15)%2===0) text("▼", 250, 408);
+  if(d.choice && last){
+    const c = d.choice;
+    drawWindow(360, 210, 120, 84);
+    c.options.forEach((o,i)=>{
+      text(o, 398, 228+i*28);
+      if(c.sel===i) text("▶", 376, 228+i*28);
+    });
+  }
+}
+function updateDialog(){
+  const d = G.dialog;
+  const last = d.page >= dialogPages(d)-1;
+  if(d.choice && last){
+    const c = d.choice;
+    if(tapped("up")||tapped("down")){ c.sel = 1-c.sel; SE.cursor(); }
+    if(tapped("ok")){
+      SE.ok();
+      const cb = c.cb, sel = c.sel;
+      G.dialog = null; G.state = "field";
+      cb(sel);
+    }
+    return;
+  }
+  if(tapped("ok")||tapped("cancel")){
+    if(last){
+      const after = d.after;
+      G.dialog = null; G.state = "field";
+      if(after) after();
+    }else{
+      d.page++; SE.msg();
+    }
+  }
+}
+
+function renderMenu(){
+  const M = G.menu;
+  drawWindow(340, 8, 164, 148);
+  MENU_ITEMS.forEach((o,i)=>{
+    text(o, 380, 26+i*30);
+    if(M.mode==="top" && M.sel===i) text("▶", 356, 26+i*30);
+    else if(M.mode!=="top" && M.sel===i) text("▷", 356, 26+i*30);
+  });
+  if(M.mode==="status"){
+    drawWindow(120, 60, 220, 240);
+    const rows = [
+      ["なまえ", G.name], ["レベル", G.lv],
+      ["HP", G.hp+"/"+pMaxHp()], ["MP", G.mp+"/"+pMaxMp()],
+      ["こうげき", pAtk()], ["しゅび", pDef()],
+      ["けいけん", G.exp], ["つぎまで", Math.max(0,expNext(G.lv)-G.exp)],
+      ["ゴールド", G.gold+" G"],
+    ];
+    rows.forEach((r,i)=>{ text(r[0], 140, 78+i*24); text(String(r[1]), 250, 78+i*24); });
+  }
+  if(M.mode==="equip"){
+    drawWindow(80, 80, 280, 110);
+    text("ぶき:  " + WEAPONS[G.weapon].name, 104, 100);
+    text("よろい: " + ARMORS[G.armor].name, 104, 128);
+    text("(みせで こうにゅうできる)", 104, 158, "#aaa");
+  }
+  if(M.mode==="spell"){
+    const sp = knownSpells().filter(s=>s.type==="heal");
+    drawWindow(120, 80, 240, 60+Math.max(1,sp.length)*28);
+    if(sp.length===0){ text("おぼえていない", 150, 100, "#aaa"); }
+    sp.forEach((s,i)=>{
+      text(s.name + "  MP" + s.mp, 168, 100+i*28, G.mp>=s.mp?"#fff":"#888");
+      if(M.sub===i) text("▶", 140, 100+i*28);
+    });
+  }
+  if(M.mode==="item"){
+    drawWindow(120, 80, 240, 60+Math.max(1,G.items.length)*28);
+    if(G.items.length===0){ text("なにも もっていない", 150, 100, "#aaa"); }
+    G.items.forEach((it,i)=>{
+      text(it, 168, 100+i*28);
+      if(M.sub===i) text("▶", 140, 100+i*28);
+    });
+  }
+}
+
+function renderShop(){
+  const S = G.shop;
+  const list = shopEntries();
+  drawWindow(60, 40, 392, 84);
+  drawArt(npcMerchant, 84, 58, 3);
+  text(S.msg, 148, 62);
+  text("しょじきん " + G.gold + "G", 148, 90, "#ff8");
+  drawWindow(60, 130, 392, 60 + list.length*30);
+  list.forEach((ent,i)=>{
+    const col = ent.owned ? "#666" : (G.gold>=ent.price ? "#fff" : "#888");
+    text(ent.label, 120, 152+i*30, col);
+    text(ent.price + "G", 360, 152+i*30, col);
+    if(S.sel===i) text("▶", 92, 152+i*30);
+  });
+  text("Xキーで やめる", 120, 152+list.length*30, "#aaa");
+}
+
+function renderBattle(){
+  const B = G.battle;
+  // 背景
+  const inCave = G.map==="cave";
+  const grad = ctx.createLinearGradient(0,0,0,448);
+  if(inCave){ grad.addColorStop(0,"#0a0a14"); grad.addColorStop(1,"#181828"); }
+  else { grad.addColorStop(0,"#000010"); grad.addColorStop(1,"#102030"); }
+  ctx.fillStyle = grad;
+  ctx.fillRect(0,0,512,448);
+  // 地面
+  ctx.fillStyle = inCave ? "#26202c" : "#1c3820";
+  ctx.beginPath();
+  ctx.ellipse(256, 260, 190, 46, 0, 0, Math.PI*2);
+  ctx.fill();
+
+  let ox = 0, oy = 0;
+  if(G.shake>0){ ox = Math.random()*10-5; oy = Math.random()*10-5; G.shake--; }
+
+  // モンスター
+  if(!(B.ehp<=0 && B.next==="endBattle")){
+    if(B.eFlash%4<2){
+      const art = B.e.art;
+      const sc = B.e.scale;
+      const w = art[0].length*sc, h = art.length*sc;
+      drawArt(art, 256-w/2+ox, 250-h+oy, sc);
+    }
+  }
+  // ステータス窓
+  drawWindow(8, 8, 170, 96);
+  text(G.name, 24, 20);
+  text("HP " + G.hp + "/" + pMaxHp(), 24, 46, G.hp<pMaxHp()/4 ? "#f88":"#fff");
+  text("MP " + G.mp + "/" + pMaxMp(), 24, 70);
+  // 敵名
+  drawWindow(320, 8, 184, 62);
+  text(B.e.name, 340, 22);
+  const ratio = Math.max(0, B.ehp)/B.e.hp;
+  ctx.fillStyle = "#333"; ctx.fillRect(340, 46, 144, 8);
+  ctx.fillStyle = ratio>0.5 ? "#4c4" : ratio>0.2 ? "#cc4" : "#c44";
+  ctx.fillRect(340, 46, 144*ratio, 8);
+
+  // コマンド窓
+  if(B.phase==="command" || B.phase==="spell" || B.phase==="item"){
+    drawWindow(24, 290, 190, 142);
+    const cmds = ["たたかう","じゅもん","どうぐ","にげる"];
+    cmds.forEach((c,i)=>{
+      text(c, 72, 308+i*30);
+      if(B.phase==="command" && B.sel===i) text("▶", 44, 308+i*30);
+      else if(B.phase!=="command" && B.sel===i) text("▷", 44, 308+i*30);
+    });
+    if(B.phase==="spell"){
+      const sp = knownSpells();
+      drawWindow(220, 260, 240, 40+sp.length*30);
+      sp.forEach((s,i)=>{
+        text(s.name + " MP" + s.mp, 268, 280+i*30, G.mp>=s.mp?"#fff":"#888");
+        if(B.spSel===i) text("▶", 240, 280+i*30);
+      });
+    }
+    if(B.phase==="item"){
+      drawWindow(220, 260, 240, 40+G.items.length*30);
+      G.items.forEach((it,i)=>{
+        text(it, 268, 280+i*30);
+        if(B.itSel===i) text("▶", 240, 280+i*30);
+      });
+    }
+  }
+  // メッセージ窓
+  if(B.phase==="seq"){
+    drawWindow(24, 290, 464, 142);
+    // 現在のメッセージまでを表示 (最大4行)
+    const upto = B.seq.slice(Math.max(0,B.seqIdx-3), B.seqIdx+1);
+    upto.forEach((st,i)=> text(st.msg, 48, 308+i*28));
+    if(Math.floor(G.tick/15)%2===0) text("▼", 250, 414);
+  }
+}
+
+function endingScroll(){ return Math.min(G.ending.t/3, ENDING_LINES.length*34 + 100); }
+function updateEnding(){
+  const E = G.ending;
+  E.t++;
+  if(endingScroll() >= ENDING_LINES.length*34 && tapped("ok")){
+    SE.ok();
+    G.state="title"; G.titleSel=0; G.ending=null;
+  }
+}
+function renderEnding(){
+  const E = G.ending;
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0,0,512,448);
+  // 星
+  for(let i=0;i<50;i++){
+    const sx=(i*97)%512, sy=(i*61)%448;
+    ctx.fillStyle = (i+Math.floor(E.t/40))%6===0 ? "#aab" : "#445";
+    ctx.fillRect(sx,sy,2,2);
+  }
+  const scroll = endingScroll();
+  ctx.textAlign = "center";
+  ctx.font = "20px 'DotGothic16','MS Gothic',monospace";
+  ENDING_LINES.forEach((l,i)=>{
+    const y = 460 + i*34 - scroll;
+    if(y>-30 && y<478){
+      ctx.fillStyle = l.includes("ドラゴンサーガ") ? "#f8d030" : "#fff";
+      ctx.fillText(l, 256, y);
+    }
+  });
+  ctx.textAlign = "left";
+  // 主人公と姫
+  if(scroll >= ENDING_LINES.length*34){
+    drawArt(heroD1, 200, 300, 4);
+    drawArt(npcPrincess, 270, 300, 4);
+  }
+}
+
+// ---------------------------------------------------------------------
+// メインループ
+// ---------------------------------------------------------------------
+function update(){
+  G.tick++;
+  switch(G.state){
+    case "title": updateTitle(); break;
+    case "field": updateField(); break;
+    case "dialog": updateDialog(); break;
+    case "menu": updateMenu(); break;
+    case "shop": updateShop(); break;
+    case "battle": updateBattle(); break;
+    case "ending": updateEnding(); break;
+  }
+  // 押下フラグは毎フレーム消費されなかった分をクリア
+  for(const k in pressed) pressed[k] = false;
+}
+function loop(){
+  update();
+  render();
+  requestAnimationFrame(loop);
+}
+// マップ検証 (開発用)
+(function validate(){
+  for(const name in MAPS){
+    const m = MAPS[name];
+    const w = m.tiles[0].length;
+    m.tiles.forEach((row,i)=>{
+      if(row.length!==w) console.error("map "+name+" row "+i+" length "+row.length+" != "+w);
+      for(const ch of row) if(!TILES[ch]) console.error("map "+name+" unknown tile: "+ch);
+    });
+  }
+})();
+// デバッグ用フック
+window.DBG = {G, MAPS, startBattle, showDialog, startEnding};
+loop();
+</script>
+</body>
+</html>
